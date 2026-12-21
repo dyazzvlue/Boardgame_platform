@@ -131,9 +131,13 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
         engine.board.pirate_slots[0].worker = engine.players[0]
         game.bridge.ask = lambda idx, kind, data: goods[0].value if kind == 'pirate_board' else 0
         engine._roll_and_move(2)
+        self.assertEqual(game.get_state()['last_roll'], {
+            'round': engine.round_num, 'step': 2, 'dice': {good.value: 1 for good in goods},
+        })
         self.assertTrue(engine.ships[goods[0]].hijacked)
         self.assertEqual(engine.ships[goods[1]].docked_at.name, 'PORT')
         engine._roll_and_move(3)
+        self.assertEqual(game.get_state()['last_roll']['dice'], {})
         self.assertEqual(engine.ships[goods[0]].docked_at.name, 'SHIPYARD')
         positions = [engine.ships[good].position for good in goods[:2]]
         engine._end_round()
@@ -143,6 +147,11 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
         self.assertEqual([ship['position'] for ship in voyage], positions)
         self.assertTrue(voyage[0]['hijacked'])
         self.assertEqual(view['ships'][goods[0].value]['position'], 0)
+        engine.ships[goods[0]].position = 12
+        engine.random.randint = lambda *args: 6
+        engine._roll_and_move(1)
+        self.assertEqual(game.get_state()['last_roll']['dice'][goods[0].value], 6)
+        self.assertEqual(engine.ships[goods[0]].position, 13)
 
     def test_avalon_roles_use_the_engine_enum_and_spectators_are_public(self):
         game = self.make_game("avalon")

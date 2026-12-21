@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   cards: { type: Array, required: true },
@@ -7,14 +7,39 @@ const props = defineProps({
   playable: Boolean,
   allowed: Array,
   compact: Boolean,
+  motion: String,
 })
 defineEmits(['pick'])
 
 const rack = ref(null)
 const width = ref(0)
-const observer = new ResizeObserver(([entry]) => { width.value = entry.contentRect.width })
-onMounted(() => observer.observe(rack.value))
+const observer = new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width) width.value = entry.contentRect.width
+})
+onMounted(() => {
+  width.value = rack.value.clientWidth
+  observer.observe(rack.value)
+  reveal(props.cards)
+})
 onBeforeUnmount(() => observer.disconnect())
+
+watch(() => props.cards, reveal, { flush: 'post' })
+async function reveal(cards, previous = []) {
+  if (!props.motion || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const known = new Set(previous.map(card => card.uid))
+  if (cards.every(card => known.has(card.uid))) return
+  await nextTick()
+  if (!rack.value || props.cards !== cards) return
+  const flip = props.motion === 'flip'
+  let order = 0
+  rack.value.querySelectorAll('.paper').forEach((face, index) => {
+    if (known.has(cards[index].uid)) return
+    face.animate([
+      { opacity: 0, transform: flip ? 'perspective(400px) translateY(-38px) rotateY(-90deg)' : 'translate(-22px,-32px) rotate(-12deg)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { duration: flip ? 320 : 210, delay: Math.min(order++ * (flip ? 38 : 12), 300), fill: 'backwards', easing: 'cubic-bezier(.18,.74,.24,1)' })
+  })
+}
 
 const layout = computed(() => {
   const narrow = width.value < 550

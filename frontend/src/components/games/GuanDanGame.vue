@@ -73,7 +73,8 @@ function pass() {
       <div class="trick">
         <template v-if="state.phase === 'play' && state.last_play">
           <small class="seat-name">{{ state.players?.[state.last_player_idx]?.name }} 打出</small>
-          <PlayingHand compact :cards="state.last_play.cards" />
+          <PlayingHand compact :cards="state.last_play.cards" :key="state.last_play.cards.map(card => card.uid).join(',')"
+            class="played" :class="`from-${seatPosition(state.last_player_idx)}`" />
           <b class="gold">{{ handNames[state.last_play.hand_type] || state.last_play.hand_type.replace('bomb_', '炸弹 × ') }}</b>
         </template>
         <template v-else>
@@ -89,7 +90,7 @@ function pass() {
         <strong v-else-if="tribute" class="gold">{{ req.kind === 'tribute_give' ? '进贡给' : '还贡给' }} {{ req.data.to }}</strong>
         <span v-else-if="state.finish_order?.includes(store.myIdx) && state.phase === 'play'">第 {{ state.finish_order.indexOf(store.myIdx) + 1 }} 名</span>
       </div>
-      <PlayingHand :cards="myPlayer.hand" :selected="selectedCards" :playable="tribute || req?.kind === 'play'"
+      <PlayingHand :key="state.round_num" motion="deal" :cards="myPlayer.hand" :selected="selectedCards" :playable="tribute || req?.kind === 'play'"
         :allowed="tribute ? req.data.allowed_uids : undefined" @pick="toggleCard" />
     </div>
 
@@ -124,6 +125,17 @@ function pass() {
 .west { grid-area: west; }
 .south { grid-area: south; }
 .ally { --back: #14469e; }
+.from-west { --flight: translateX(-44px) rotate(-7deg); }
+.from-east { --flight: translateX(44px) rotate(7deg); }
+.from-north { --flight: translateY(-42px) rotate(-4deg); }
+.from-south { --flight: translateY(42px) rotate(4deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .played { animation: play-hand .28s cubic-bezier(.2,.75,.25,1); }
+  @keyframes play-hand {
+    from { opacity: 0; transform: var(--flight) scale(.8); }
+    72% { opacity: 1; transform: scale(1.04); }
+  }
+}
 .trick { grid-area: middle; min-height: 152px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .25rem; min-width: 0; }
 .mark { font: bold 2rem Georgia,serif; color: #ddebb788; }
 @media (max-width: 640px) {

@@ -91,10 +91,10 @@ function respond(value) {
           </svg>
           <span>{{ node.label || (node.kind === 'camp' ? '营地' : node.kind === 'artifact' ? '神器' : '宝藏') }}{{ node.value ?? '' }}</span>
           <small v-if="node.taken">已取走</small>
+          </template>
           <span v-if="node.current && state.explorer_count" class="party" :aria-label="`${state.explorer_count} 人在此`">
             <svg viewBox="0 0 20 24" aria-hidden="true"><circle cx="10" cy="6" r="5"/><path d="M6 10h8l4 13H2z"/></svg>{{ state.explorer_count }}
           </span>
-          </template>
         </div>
       </div>
       <div class="loot"><span>沿途宝石 {{ state.table_gems || 0 }}</span><span>神器 {{ state.artifacts_on_path?.length || 0 }}</span></div>
@@ -161,7 +161,7 @@ function respond(value) {
 .token { width: 54px; height: 54px; background: #123e34; border-radius: 50%; }
 .node > span:first-of-type { background: #103d33; padding-inline: 2px; }
 .node[aria-current] .token { outline: 2px solid #ffcc6f; }
-.party { display: flex; align-items: center; position: absolute; top: 0; color: #ffdb92; font-weight: bold; }
+.party { display: flex; align-items: center; justify-content: center; position: absolute; inset: 0 0 auto; color: #ffdb92; font-weight: bold; z-index: 1; text-shadow: 0 1px 3px #092a28; }
 .party svg { width: 17px; fill: currentColor; }
 .taken .token { filter: grayscale(1); }
 .hazard, .hazards { color: #ffb69d; }
@@ -192,7 +192,25 @@ function respond(value) {
   .token { width: 48px; height: 48px; margin: 3px 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .path-card .token { animation: reveal .3s ease-out; }
-  @keyframes reveal { from { transform: rotateY(90deg); } }
+  .path-card { --origin: translateX(-100%); }
+  .path-card.reverse { --origin: translateX(100%); }
+  .path-card.bend { --origin: translateY(-112px); }
+  .path-card .party { animation: advance .44s ease-in-out; }
+  .path-card[aria-current] .token { animation: reveal .42s ease-out; }
+  .hazard[aria-current] .token { animation: alarm .46s ease-out; }
+  .artifact .token { transition: filter .3s; }
+  @keyframes advance {
+    from { transform: var(--origin); }
+    78% { transform: translateY(-5px); }
+  }
+  @keyframes reveal {
+    from { transform: rotateY(90deg); }
+    65% { transform: scale(1.1); filter: drop-shadow(0 0 7px #fcd966); }
+  }
+  @keyframes alarm {
+    from { transform: scale(.65); }
+    30%, 70% { transform: rotate(-9deg); }
+    50% { transform: rotate(9deg); filter: drop-shadow(0 0 8px #fd583e); }
+  }
 }
 </style>

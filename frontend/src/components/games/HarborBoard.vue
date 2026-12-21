@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -9,8 +9,42 @@ const props = defineProps({
 })
 const colors = { nutmeg: '#ffb171', jade: '#70ed9d', silk: '#ffa1cf', ginseng: '#ffe05f' }
 const length = computed(() => props.state.track_length || 13)
-const routes = computed(() => (props.state.active_goods || []).map(good => {
-  const ship = (props.finished && props.state.last_voyage?.[good]) || props.state.ships[good]
+const playing = shallowRef(null)
+const pending = []
+let timer
+function rollId(state) {
+  const result = state.last_roll
+  return result && `${result.round}-${result.step}`
+}
+function playNext() {
+  playing.value = pending.shift() || null
+  if (playing.value) timer = setTimeout(playNext, 720)
+}
+function skipReplay() {
+  clearTimeout(timer)
+  pending.length = 0
+  playing.value = null
+}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+reduced.addEventListener('change', skipReplay)
+onBeforeUnmount(() => {
+  reduced.removeEventListener('change', skipReplay)
+  skipReplay()
+})
+watch(() => Object.keys(props.preview).length, count => { if (count) skipReplay() })
+watch(() => rollId(props.state), key => {
+  if (!key || reduced.matches || document.hidden || !Object.keys(props.state.last_roll.dice).length) return
+  if (pending.length >= 2) pending.shift()
+  pending.push(props.state)
+  if (!playing.value) playNext()
+})
+const replay = computed(() => playing.value && rollId(playing.value) !== rollId(props.state))
+const board = computed(() => replay.value ? playing.value : props.state)
+const roll = computed(() => board.value.last_roll)
+const rollKey = computed(() => rollId(board.value))
+const pips = [[], [5], [3, 7], [3, 5, 7], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]]
+const routes = computed(() => (board.value.active_goods || []).map(good => {
+  const ship = (props.finished && board.value.last_voyage?.[good]) || board.value.ships[good]
   const position = props.preview[good] ?? ship.position
   const status = props.names[ship.docked_at] || (ship.hijacked ? '被劫持' : `${position} 格`)
   return { good, ship, position, status }
@@ -43,17 +77,27 @@ const routes = computed(() => (props.state.active_goods || []).map(good => {
         </g>
         <path fill="none" stroke="#254553" stroke-width="2" d="M705 36q9-3 15 4 6-9 16-8m17 12q6-4 12 1 7-9 13-6"/>
       </svg>
-      <div class="title"><strong>马尼拉</strong> 第 {{ state.round_num }} 轮 <span v-if="state.sub_round">· 第 {{ state.sub_round }} 小轮</span></div>
+      <div class="title"><strong>马尼拉</strong> 第 {{ board.round_num }} 轮 <span v-if="board.sub_round">· 第 {{ board.sub_round }} 小轮</span><b v-if="replay">回放</b></div>
+      <div v-if="roll && Object.keys(roll.dice).length" :key="rollKey" class="dice" aria-live="polite">
+        第 {{ roll.step }} 掷
+        <span v-for="(value, good) in roll.dice" :key="good" class="roll">
+          {{ names[good] }}
+          <span class="die" role="img" :aria-label="`${value} 点`" :style="{ background: colors[good] }">
+            <i v-for="pip in 9" :key="pip" :class="{ pip: pips[value].includes(pip) }"></i>
+          </span>
+        </span>
+      </div>
     </header>
     <div class="sea">
       <div class="scale"><span v-for="tick in length + 1" :key="tick" :style="{ left: `${(tick - 1) / length * 100}%` }">{{ tick - 1 }}</span></div>
-      <div v-for="{ good, ship, position, status } in routes" :key="good" class="lane" :data-good="good" :data-position="position" :data-dock="ship.docked_at" :style="{ '--sail': colors[good] }">
+      <div v-for="{ good, ship, position, status } in routes" :key="`${board.round_num}-${good}`" class="lane" :data-good="good" :data-position="position" :data-dock="ship.docked_at" :style="{ '--sail': colors[good] }">
         <div class="cargo"><strong>{{ names[good] }}</strong><small>{{ status }}</small></div>
         <div class="course">
           <i v-for="tick in length + 1" :key="tick" :class="{ passed: tick - 1 <= position }" :style="{ left: `${(tick - 1) / length * 100}%` }"></i>
           <div class="wake" :style="{ width: `${position / length * 100}%` }"></div>
           <svg class="boat" viewBox="0 0 78 58" :style="{ left: ship.docked_at ? 'calc(100% + var(--pier))' : `${position / length * 100}%` }" aria-hidden="true">
             <ellipse cx="38" cy="52" rx="35" ry="4" fill="#00344899"/>
+            <g :key="roll?.dice[good] ? rollKey : null" :class="{ sailing: roll?.dice[good] }">
             <path fill="#623322" stroke="#452518" stroke-width="2" d="m6 39 50 1 17-6-11 16H14z"/>
             <path stroke="#ffcf7b" stroke-width="3" d="M10 43h49l9-3"/>
             <path stroke="#44291b" stroke-width="3" d="M34 3v38M17 14v25"/>
@@ -61,6 +105,7 @@ const routes = computed(() => (props.state.active_goods || []).map(good => {
             <path fill="var(--sail)" stroke="#533329" d="M35 7q18 3 21 24l-21 6zM30 11 15 33h15z"/>
             <path fill="none" stroke="#37241988" d="m35 15 15-1m-15 9 19-3m-19 10 21-4"/>
             <path :fill="ship.hijacked ? '#181928' : '#f84a32'" d="M33 2H15l5 4-5 4h18z"/>
+            </g>
           </svg>
         </div>
         <div class="pier" :class="ship.docked_at">{{ ship.docked_at ? '' : '码头' }}</div>
@@ -75,10 +120,22 @@ const routes = computed(() => (props.state.active_goods || []).map(good => {
 
 <style scoped>
 .harbor { --label: 96px; --pier: 68px; --boat: 68px; background: #103e4c; color: #fff5cf; }
-header { position: relative; height: 116px; display: flex; align-items: center; isolation: isolate; }
+header { position: relative; height: 116px; display: flex; align-items: flex-start; flex-direction: column; justify-content: center; isolation: isolate; }
 .skyline { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .title { display: flex; gap: .6rem; align-items: baseline; padding: .4rem 1rem; background: #153443e8; border-left: 4px solid #ffc577; font-size: .88rem; }
 .title strong { font: bold 1.3rem 'Noto Serif CJK SC',serif; }
+.dice, .roll { display: flex; align-items: center; gap: .4rem; }
+.dice { background: #12313bed; padding: 5px 12px; gap: 1rem; font-size: .86rem; }
+.die { width: 26px; height: 26px; display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr); padding: 3px; border-radius: 5px; box-shadow: inset 0 1px 1px #fff9, 0 2px 0 #533b31; }
+.pip { background: #192b30; border-radius: 50%; margin: .8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .die { animation: tumble .36s ease-out; }
+  .sailing { transform-origin: 39px 44px; animation: swell .64s ease-in-out; }
+  .pier.PORT, .pier.SHIPYARD { animation: dock .6s .32s ease-out; }
+  @keyframes tumble { from { transform: translateY(-9px) rotate(-155deg) scale(.7); } 75% { transform: rotate(12deg); } }
+  @keyframes swell { 35% { transform: translateY(-3px) rotate(-8deg); } 75% { transform: rotate(4deg); } }
+  @keyframes dock { 40% { box-shadow: 0 0 14px #ffd987, inset 0 0 8px #ffe197; } }
+}
 .sea { padding: 0 10px 10px; background: repeating-linear-gradient(-7deg,transparent 0 9px,#cbe9cc0a 10px 11px),linear-gradient(#267680,#135669 60%,#104558); }
 .lane { display: grid; grid-template-columns: var(--label) 1fr var(--pier); align-items: center; min-height: 70px; border-top: 1px solid #e0f0dc33; }
 .cargo { display: grid; justify-items: center; font-size: .92rem; text-shadow: 0 1px 2px #042733; }
@@ -100,6 +157,9 @@ header { position: relative; height: 116px; display: flex; align-items: center; 
   .harbor { --label: 49px; --pier: 40px; --boat: 38px; margin-inline: -.75rem; }
   header { height: 78px; }
   .title { padding: .25rem .5rem; font-size: .78rem; gap: .35rem; }
+  .dice { font-size: .75rem; padding: 4px 6px; gap: .6rem; }
+  .roll { gap: .2rem; }
+  .die { width: 22px; height: 22px; }
   .sea { padding: 0 5px 5px; }
   .lane { min-height: 52px; }
   .scale { font-size: 10px; }

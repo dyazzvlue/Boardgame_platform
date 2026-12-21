@@ -52,9 +52,11 @@ function submitTeam() {
            :class="{ success: state.mission_results?.[i] === true, fail: state.mission_results?.[i] === false, current: i === state.round_idx }">
         <span class="mission-num">{{ i + 1 }}</span>
         <small>{{ size }}人</small>
-        <span v-if="state.mission_results?.[i] != null" class="result-icon">
-          {{ state.mission_results[i] ? '成功' : '失败' }}
-        </span>
+        <Transition name="verdict">
+          <span v-if="state.mission_results?.[i] != null" class="result-icon">
+            {{ state.mission_results[i] ? '成功' : '失败' }}
+          </span>
+        </Transition>
       </div>
     </div>
 
@@ -64,7 +66,9 @@ function submitTeam() {
            :class="{ leader: i === state.leader_idx, me: i === store.myIdx }">
         <div class="player-name">{{ p.name }}</div>
         <div v-if="p.role" class="role-badge">{{ p.role }}</div>
-        <div v-if="i === state.leader_idx" class="leader-badge">队长</div>
+        <Transition name="handoff">
+          <div v-if="i === state.leader_idx" class="leader-badge">队长</div>
+        </Transition>
       </div>
     </div>
 
@@ -200,7 +204,7 @@ function submitTeam() {
 .role-badge { font-size: 0.75rem; color: #7b2ff7; margin-top: 0.2rem; }
 .leader-badge { color: gold; font-size: 0.8rem; }
 
-.request { border: 2px solid #7b2ff7; animation: pulse 1.5s infinite; }
+.request { border: 2px solid #7b2ff7; }
 .highlight { background: rgba(123,47,247,0.05); }
 .action-panel h4 { margin-bottom: 0.5rem; }
 .action-panel p { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem; }
@@ -222,5 +226,14 @@ function submitTeam() {
 .vote-history { font-size: 0.85rem; order: 1; }
 .vote-round { padding: 0.2rem 0; }
 
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.85; } }
+@media (prefers-reduced-motion: no-preference) {
+  .mission, .player { transition: border-color .25s, background-color .25s; }
+  .verdict-enter-active { animation: stamp .4s ease-out; }
+  .handoff-enter-active { animation: handoff .32s ease-out; }
+  @keyframes stamp {
+    from { opacity: 0; transform: scale(1.35) rotate(-8deg); }
+    72% { transform: scale(.92); }
+  }
+  @keyframes handoff { from { opacity: 0; transform: translateY(-8px); } }
+}
 </style>

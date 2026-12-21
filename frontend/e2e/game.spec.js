@@ -8,6 +8,17 @@ async function expectFitsScreen(page) {
 
 async function boardFixture(page) {
   let socket, context
+  await page.addInitScript(() => {
+    window.motion = []
+    document.addEventListener('animationstart', event => {
+      if (!event.target.closest('.game-area')) return
+      window.motion.push(event.animationName)
+      if (event.animationName.startsWith('lift')) {
+        window.flips = document.querySelector('.my-hand').getAnimations({ subtree: true })
+          .filter(animation => animation.effect.target.matches('.paper')).length
+      }
+    })
+  })
   await page.routeWebSocket('**/*', client => {
     const server = client.connectToServer()
     server.onMessage(raw => {
@@ -20,9 +31,14 @@ async function boardFixture(page) {
     })
   })
   return (changes, result) => {
-    socket.send(JSON.stringify({ type: 'state', context: { ...context, ...changes } }))
+    const patch = typeof changes === 'function' ? changes(context) : changes
+    socket.send(JSON.stringify({ type: 'state', context: { ...context, ...patch } }))
     if (result) socket.send(JSON.stringify({ type: 'game_over', result }))
   }
+}
+
+async function expectMotion(page, name, count = 1) {
+  await expect.poll(() => page.evaluate(prefix => window.motion.filter(item => item.startsWith(prefix)).length, name)).toBeGreaterThanOrEqual(count)
 }
 
 test('narrow lobby and waiting room fit a long player name', async ({ page }) => {
@@ -41,7 +57,7 @@ test('narrow lobby and waiting room fit a long player name', async ({ page }) =>
 for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 3, manila: 3, transcard: 3 })) {
   test(`${game} opens and accepts actions on phone and desktop`, async ({ page }, testInfo) => {
     const errors = []
-    const showBoard = ['incan_gold', 'manila'].includes(game) ? await boardFixture(page) : null
+    const showBoard = await boardFixture(page)
     page.on('pageerror', error => errors.push(error.message))
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/game')
@@ -72,8 +88,21 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
     if (game === 'avalon') {
       await panel.getByText('我知道了').click()
       await expect(panel.getByText(/选择出征队伍|投票/)).toBeVisible()
+      showBoard({ mission_results: [true] })
+      await expectMotion(page, 'stamp')
     } else if (game === 'guandan') {
       await expect(page.locator('.my-hand button')).toHaveCount(27)
+      const play = { last_player_idx: 1, last_play: { hand_type: 'single', cards: [{ uid: 9999, rank: 7, suit: '♥', display: '红桃7' }] } }
+      showBoard(play)
+      const played = page.locator('.played.from-east')
+      await expect(played).toContainText('7')
+      await expectMotion(page, 'play-hand')
+      const original = await played.elementHandle()
+      showBoard({ ...play, last_player_idx: 2 })
+      await expect(page.locator('.played.from-north')).toBeVisible()
+      expect(await original.evaluate(element => element.isConnected)).toBe(true)
+      showBoard({})
+      await expect(page.locator('.played [aria-label="红桃7"]')).toHaveCount(0)
       if (await panel.getByText('提示').isEnabled()) {
         await panel.getByText('提示').click()
         await expect(page.locator('.my-hand [aria-pressed=true]').first()).toBeVisible()
@@ -88,10 +117,18 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
       await panel.getByText(/继续探险$/).click()
       await expect(page.locator('.path-card')).toHaveCount(1)
       await expect(page.locator('.path-card .party')).toBeVisible()
+      await expectMotion(page, 'advance')
       await panel.getByText(/返回帐篷/).click()
       await expect(page.locator('.phase-bar')).toContainText('第 2 轮')
       await expect(page.locator('.path-card')).toHaveCount(0)
       await expect(panel.getByText(/继续探险$/)).toBeVisible()
+      const cards = [3, 5, 7, 9].map(value => ({ kind: 'treasure', value }))
+      showBoard({ revealed_cards: cards })
+      await expect(page.locator('.path-card')).toHaveCount(4)
+      await expectMotion(page, 'advance', 2)
+      showBoard({ revealed_cards: [...cards, { kind: 'hazard', label: '落石' }] })
+      await expectMotion(page, 'alarm')
+      await expectMotion(page, 'advance', 3)
       showBoard({
         revealed_cards: [
           { kind: 'artifact', value: 5 }, { kind: 'hazard', label: '落石' },
@@ -110,6 +147,18 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
       }
       await page.screenshot({ path: testInfo.outputPath('trail.png'), fullPage: true, animations: 'disabled' })
     } else if (game === 'transcard') {
+      const newCard = { uid: 9999, rank: 7, suit: 'hearts', name: '红桃7' }
+      const draw = state => ({
+        deck_remaining: state.deck_remaining - 1,
+        players: state.players.map(player => player.hand ? { ...player, hand: [...player.hand, newCard] } : player),
+      })
+      showBoard(draw)
+      await expectMotion(page, 'lift')
+      const drawn = page.locator('.my-hand .card-tile').last()
+      await expect(drawn).toHaveAttribute('aria-label', newCard.name)
+      expect(await page.evaluate(() => window.flips)).toBe(1)
+      showBoard({})
+      await expect(drawn).not.toHaveAttribute('aria-label', newCard.name)
       await panel.getByText('换牌').tap()
       await panel.locator('.card-tile').first().tap()
       await panel.getByText('确认 (1/1)').click()
@@ -135,6 +184,23 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
       await page.screenshot({ path: testInfo.outputPath('placements.png'), fullPage: true })
       await panel.getByText('确认').click()
       await expect(panel.getByText(/保险/)).toBeVisible()
+      const dice = await lanes.evaluateAll(items => Object.fromEntries(items.map((lane, index) => [lane.dataset.good, [6, 3, 1][index]])))
+      const shake = step => showBoard({ last_roll: { round: 1, step, dice } })
+      shake(1)
+      await expectMotion(page, 'tumble', 3)
+      await expect(page.locator('.die').first().locator('.pip')).toHaveCount(6)
+      await page.screenshot({ path: testInfo.outputPath('dice.png'), fullPage: true, animations: 'disabled' })
+      shake(2)
+      shake(3)
+      showBoard({ round_num: 2, last_roll: null })
+      await expect(page.locator('.harbor .title')).toContainText('回放')
+      await expectMotion(page, 'tumble', 9)
+      await expect(page.locator('.harbor .title')).toContainText('第 2 轮')
+      await expect(page.locator('.dice')).toHaveCount(0)
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      shake(3)
+      await expect(page.locator('.dice')).toContainText('第 3 掷')
+      expect(await page.locator('.harbor').evaluate(board => board.getAnimations({ subtree: true }).length)).toBe(0)
       showBoard({
         active_goods: ['jade', 'silk', 'nutmeg'],
         last_voyage: {

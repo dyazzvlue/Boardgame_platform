@@ -41,25 +41,31 @@ function respond(value) {
       <div v-for="player in opponents" :key="player.idx" class="seat" :class="{ active: player.idx === state.current_idx }">
         <span v-if="player.hand_size" class="backs" aria-hidden="true"><i v-for="back in Math.min(3, player.hand_size)" :key="back"></i></span>
         <strong class="seat-name" :title="player.name">{{ player.name }}</strong>
-        <small>{{ player.hand_size }}张 · <b class="gold">{{ player.total_score }}分</b></small>
+        <small>{{ player.hand_size }}张 · <Transition name="score"><b :key="player.total_score" class="gold">{{ player.total_score }}分</b></Transition></small>
       </div>
     </div>
     <div class="piles">
       <div>
-        <component :is="canDraw ? 'button' : 'div'" aria-label="从牌堆摸牌" class="pile" @click="canDraw && respond('draw_deck')">
-          <span v-if="state.deck_remaining" class="deck-back" :key="state.deck_remaining"><b>♦</b></span>
-        </component>
+        <button :disabled="!canDraw" aria-label="从牌堆摸牌" class="pile" @click="respond('draw_deck')">
+          <Transition name="draw">
+            <span v-if="state.deck_remaining" class="deck-back" :key="state.deck_remaining"><b>♦</b></span>
+          </Transition>
+        </button>
         <span>牌堆 {{ state.deck_remaining }}</span>
       </div>
       <div class="compass" aria-hidden="true">✦</div>
       <div>
-        <div class="pile"><span v-if="state.discard_count" class="deck-back discard"><b>♣</b></span></div>
+        <div class="pile">
+          <Transition name="discard">
+            <span v-if="state.discard_count" class="deck-back discard" :key="state.discard_count"><b>♣</b></span>
+          </Transition>
+        </div>
         <span>弃牌 {{ state.discard_count }}</span>
       </div>
     </div>
-    <div v-if="myPlayer?.hand?.length && (req?.kind !== 'select_cards' || req.data.limit != null)" class="my-hand">
-      <div class="rack-head">我的手牌 · {{ myPlayer.hand.length }} 张 <b class="gold">{{ myPlayer.total_score }} 分</b></div>
-      <PlayingHand :cards="myPlayer.hand" />
+    <div v-if="myPlayer?.hand" v-show="myPlayer.hand.length && (req?.kind !== 'select_cards' || req.data.limit != null)" class="my-hand">
+      <div class="rack-head">我的手牌 · {{ myPlayer.hand.length }} 张 <Transition name="score"><b :key="myPlayer.total_score" class="gold">{{ myPlayer.total_score }} 分</b></Transition></div>
+      <PlayingHand motion="flip" :cards="myPlayer.hand" />
     </div>
 
     <!-- 操作请求 -->
@@ -78,7 +84,7 @@ function respond(value) {
       <div v-else-if="req.kind === 'select_cards'" class="action-panel">
         <h4>{{ req.data?.purpose || '选择卡牌' }}</h4>
         <p v-if="req.data?.n">需要选择 {{ req.data.n }} 张牌</p>
-        <PlayingHand :cards="req.data.hand" playable :selected="selectedCards" @pick="toggleCard" />
+        <PlayingHand :cards="req.data.hand" :motion="req.data.limit != null ? 'flip' : undefined" playable :selected="selectedCards" @pick="toggleCard" />
         <div class="actions">
           <button class="primary" @click="respond(selectedCards)"
                   :disabled="req.data?.n ? selectedCards.length !== req.data.n : !selectedCards.length">
@@ -144,7 +150,17 @@ function respond(value) {
 .pile .deck-back { display: grid; place-items: center; inset: -2px; box-shadow: 0 3px 0 #988c82, 0 5px 0 #fff3ce, 0 7px 6px #0007; }
 .pile .discard { --back: #4b3542; transform: rotate(8deg); }
 .pile b { display: grid; place-items: center; width: 65%; aspect-ratio: 1; border-radius: 50%; border: 2px double #efcd8b; font: 2rem Georgia,serif; color: #efcd8b; background: var(--back); }
-button.pile:hover .deck-back { transform: translateY(-3px); }
+button.pile:disabled { opacity: 1; cursor: default; }
+button.pile:enabled:hover .deck-back { transform: translateY(-3px); }
+.gold { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .draw-leave-active { z-index: 1; pointer-events: none; animation: lift .26s ease-in forwards; }
+  .discard-enter-active { animation: drop .3s ease-out; }
+  .score-enter-active { animation: score .62s ease-out; }
+  @keyframes lift { to { transform: translate(24%, -34%) rotate(14deg); opacity: 0; } }
+  @keyframes drop { from { transform: translate(-30%, -35%) rotate(-18deg); opacity: 0; } }
+  @keyframes score { 40% { color: #fff; text-shadow: 0 0 8px #ffcd54; transform: translateY(-4px) scale(1.18); } }
+}
 .compass { font-size: 2.25rem; color: #f7d99a; }
 .scorebook { margin-top: 1rem; border-top: 1px solid #fff3; }
 .scorebook summary { line-height: 44px; cursor: pointer; color: #f7d99a; }
