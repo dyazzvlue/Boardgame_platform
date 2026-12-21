@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useGameStore } from '../../stores/game.js'
+import HarborBoard from './HarborBoard.vue'
 
 const store = useGameStore()
 const state = computed(() => store.gameState || {})
@@ -68,6 +69,8 @@ function skipDeploy() { respond(null) }
 function navPosition(good) {
   return navMoves.value.reduce((pos, move) => move.good === good ? pos + move.step : pos, state.value.ships[good].position)
 }
+const preview = computed(() => kind.value === 'ship_placement' ? shipPlacements.value :
+  Object.fromEntries(navMoves.value.map(move => [move.good, navPosition(move.good)])))
 function addNavMove(good, step) {
   navMoves.value.push({ good, step })
 }
@@ -89,14 +92,7 @@ function pirateDest(pos) { respond(pos) }
 
 <template>
   <div class="manila">
-    <!-- 顶部信息 -->
-    <div class="phase-bar">
-      <span class="phase">第 {{ state.round_num }} 轮</span>
-      <span v-if="state.sub_round" class="sub">阶段 {{ state.sub_round }}</span>
-      <span class="goods-info" v-if="state.active_goods?.length">
-        活跃货物: <span v-for="g in state.active_goods" :key="g" class="good-tag">{{ names[g] }}</span>
-      </span>
-    </div>
+    <HarborBoard v-if="state.ships" :state="state" :names="names" :preview="preview" :finished="!!store.gameOver" />
 
     <div v-if="store.gameOver?.ranking">
       <h3>净资产排名</h3>
@@ -106,15 +102,12 @@ function pirateDest(pos) { respond(pos) }
       <!-- 左侧：船只 + 港口 -->
       <div class="main-area">
         <!-- 船只 -->
-        <div v-if="state.ships && Object.keys(state.ships).length" class="ships card">
-          <h4>船只航线</h4>
+        <details v-if="state.ships && Object.keys(state.ships).length" class="ships">
+          <summary>船员工位</summary>
           <div class="ship-list">
             <div v-for="(ship, good) in state.ships" :key="good" v-show="state.active_goods?.includes(good)" class="ship-row">
               <div class="ship-label">
                 <span class="good-tag">{{ names[good] }}</span>
-                <span class="ship-pos">位置 {{ ship.position }}</span>
-                <span v-if="ship.docked_at" class="docked">{{ names[ship.docked_at] }}</span>
-                <span v-if="ship.hijacked" class="hijacked">☠️ 被劫</span>
               </div>
               <div class="ship-slots">
                 <div v-for="(slot, si) in ship.slots" :key="si" class="ship-slot" :class="{ occupied: slot.worker }">
@@ -124,11 +117,11 @@ function pirateDest(pos) { respond(pos) }
               </div>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- 港口设施 -->
-        <div v-if="state.board" class="board card">
-          <h4>港口设施</h4>
+        <details v-if="state.board" class="board">
+          <summary>港口设施</summary>
           <div class="board-grid">
             <div v-for="(area, key) in { port: '港口', shipyard: '造船厂', pirate: '海盗', navigator: '领航员' }" :key="key" class="board-area">
               <h5>{{ area }}</h5>
@@ -143,13 +136,13 @@ function pirateDest(pos) { respond(pos) }
               </div>
             </div>
           </div>
-        </div>
+        </details>
       </div>
 
       <!-- 右侧：市场 + 玩家 -->
       <div class="side-area">
         <!-- 市场 -->
-        <div v-if="state.market" class="market card">
+        <div v-if="state.market" class="market">
           <h4>市场</h4>
           <div class="market-list">
             <div v-for="(price, good) in state.market.prices" :key="good" class="market-row">
@@ -161,7 +154,7 @@ function pirateDest(pos) { respond(pos) }
         </div>
 
         <!-- 玩家 -->
-        <div v-if="state.players" class="players card">
+        <div v-if="state.players" class="players">
           <h4>玩家</h4>
           <div v-for="(p, i) in state.players" :key="i" class="player-row" :class="{ me: i === store.myIdx }">
             <strong>{{ p.name }}</strong>
@@ -177,7 +170,7 @@ function pirateDest(pos) { respond(pos) }
     </div>
 
     <!-- ══ 操作面板 ══ -->
-    <div v-if="req" class="request card">
+    <div v-if="req" class="request">
 
       <!-- 竞价 -->
       <div v-if="kind === 'bid'" class="action-panel">
@@ -346,13 +339,11 @@ function pirateDest(pos) { respond(pos) }
 
 <style scoped>
 .manila { display: flex; flex-direction: column; gap: 1rem; }
-.phase-bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-.phase { background: var(--accent); color: #fff; padding: 0.2rem 0.6rem; border-radius: 4px; font-weight: bold; }
-.sub { color: var(--text-muted); }
-.goods-info { font-size: 0.85rem; color: var(--text-muted); }
+.manila { --accent: #ffd189; --text-muted: #c0d8d8; }
+summary { cursor: pointer; line-height: 44px; border-bottom: 1px solid #456068; }
 .good-tag { display: inline-block; background: #2a3a5a; color: #7ab; padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.8rem; margin: 0 0.2rem; }
 
-.game-layout { order: 1; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 1rem; }
+.game-layout { order: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
 .main-area, .side-area { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .manila :is(.ship-slots, .ship-label, .b-slot, .stocks, .nav-row) { flex-wrap: wrap; }
 .manila .btn-sm { min-width: 44px; }
@@ -363,9 +354,6 @@ function pirateDest(pos) { respond(pos) }
 .ship-list { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
 .ship-row { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.5rem; background: var(--bg); border-radius: 6px; }
 .ship-label { display: flex; align-items: center; gap: 0.5rem; }
-.ship-pos { font-size: 0.85rem; color: var(--text-muted); }
-.docked { color: var(--success); font-size: 0.8rem; }
-.hijacked { color: var(--danger); font-size: 0.8rem; }
 .ship-slots { display: flex; gap: 0.3rem; }
 .ship-slot { padding: 0.3rem 0.5rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 4px; font-size: 0.75rem; text-align: center; min-width: 60px; }
 .ship-slot.occupied { border-color: var(--accent); }
@@ -382,7 +370,7 @@ function pirateDest(pos) { respond(pos) }
 .worker-name { color: var(--accent); margin-left: auto; }
 
 /* Market */
-.market-list { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.5rem; }
+.market-list { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
 .market-row { display: flex; align-items: center; gap: 0.5rem; }
 .price { font-weight: bold; color: #d4a017; }
 
@@ -392,7 +380,8 @@ function pirateDest(pos) { respond(pos) }
 .stocks { display: flex; gap: 0.3rem; }
 
 /* Request panel */
-.request { border: 2px solid var(--accent); background: rgba(74,144,226,0.05); animation: pulse 2s infinite; }
+.request { padding-block: .25rem 1rem; border-bottom: 1px solid #456068; }
+.request h4 { color: var(--accent); }
 .action-panel h4 { margin-bottom: 0.5rem; }
 .action-panel p { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem; }
 
@@ -428,5 +417,4 @@ function pirateDest(pos) { respond(pos) }
 
 .fallback-data { font-size: 0.75rem; max-height: 150px; overflow: auto; background: #111; padding: 0.5rem; border-radius: 4px; }
 
-@keyframes pulse { 0%,100% { border-color: var(--accent); } 50% { border-color: rgba(74,144,226,0.4); } }
 </style>

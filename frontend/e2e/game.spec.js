@@ -6,6 +6,25 @@ async function expectFitsScreen(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
 }
 
+async function boardFixture(page) {
+  let socket, context
+  await page.routeWebSocket('**/*', client => {
+    const server = client.connectToServer()
+    server.onMessage(raw => {
+      const message = JSON.parse(raw)
+      if (message.type === 'state') {
+        socket = client
+        context = message.context
+      }
+      client.send(raw)
+    })
+  })
+  return (changes, result) => {
+    socket.send(JSON.stringify({ type: 'state', context: { ...context, ...changes } }))
+    if (result) socket.send(JSON.stringify({ type: 'game_over', result }))
+  }
+}
+
 test('narrow lobby and waiting room fit a long player name', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/game')
@@ -22,6 +41,7 @@ test('narrow lobby and waiting room fit a long player name', async ({ page }) =>
 for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 3, manila: 3, transcard: 3 })) {
   test(`${game} opens and accepts actions on phone and desktop`, async ({ page }, testInfo) => {
     const errors = []
+    const showBoard = ['incan_gold', 'manila'].includes(game) ? await boardFixture(page) : null
     page.on('pageerror', error => errors.push(error.message))
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/game')
@@ -38,6 +58,11 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
     for (const [width, height] of [[320, 640], [390, 844], [1366, 768]]) {
       await page.setViewportSize({ width, height })
       await expectFitsScreen(page)
+      if (game === 'manila') {
+        const scale = page.locator('.harbor .scale span')
+        await expect(scale).toHaveCount(14)
+        expect(await scale.evaluateAll(ticks => ticks.every(tick => tick.offsetHeight <= tick.parentElement.offsetHeight))).toBe(true)
+      }
       const buttons = panel.locator('button:enabled')
       expect(await buttons.count()).toBeGreaterThan(0)
       expect(await buttons.evaluateAll(items => items.every(item => item.offsetHeight >= 44))).toBe(true)
@@ -59,10 +84,31 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
         await expect(page.locator('.log-panel')).toContainText('WWWWWWWWWWWWWWWW: 过')
       }
     } else if (game === 'incan_gold') {
+      await expect(page.locator('.camp .party')).toBeVisible()
       await panel.getByText(/继续探险$/).click()
       await expect(page.locator('.path-card')).toHaveCount(1)
+      await expect(page.locator('.path-card .party')).toBeVisible()
       await panel.getByText(/返回帐篷/).click()
       await expect(page.locator('.phase-bar')).toContainText('第 2 轮')
+      await expect(page.locator('.path-card')).toHaveCount(0)
+      await expect(panel.getByText(/继续探险$/)).toBeVisible()
+      showBoard({
+        revealed_cards: [
+          { kind: 'artifact', value: 5 }, { kind: 'hazard', label: '落石' },
+          ...[3, 5, 7, 9, 11, 13, 14, 15].map(value => ({ kind: 'treasure', value })),
+          { kind: 'artifact', value: 5 },
+        ],
+        artifacts_on_path: [5], hazards_seen_labels: ['落石'], table_gems: 4,
+      })
+      await expect(page.locator('.path-card')).toHaveCount(11)
+      await expect(page.locator('.artifact.taken')).toHaveCount(1)
+      await expect(page.locator('.path-card').last().locator('.party')).toBeVisible()
+      const nodes = await page.locator('.trail .node').evaluateAll(items => items.map(item => [item.offsetLeft, item.offsetTop]))
+      for (const bend of [5, 10]) {
+        expect(nodes[bend][0]).toBe(nodes[bend - 1][0])
+        expect(nodes[bend][1]).toBeGreaterThan(nodes[bend - 1][1])
+      }
+      await page.screenshot({ path: testInfo.outputPath('trail.png'), fullPage: true, animations: 'disabled' })
     } else if (game === 'transcard') {
       await panel.getByText('换牌').tap()
       await panel.locator('.card-tile').first().tap()
@@ -78,8 +124,35 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
       await expect(panel.getByText('确认')).toBeDisabled()
       await positions.nth(1).selectOption('4')
       await positions.nth(2).selectOption('5')
+      const lanes = page.locator('.harbor .lane')
+      await expect(lanes).toHaveCount(3)
+      expect(await lanes.evaluateAll(items => items.map(item => item.dataset.position))).toEqual(['0', '4', '5'])
+      await expect.poll(() => lanes.evaluateAll(items => items.every(lane => {
+        const boat = lane.querySelector('.boat').getBoundingClientRect()
+        const tick = lane.querySelectorAll('.course i')[lane.dataset.position].getBoundingClientRect()
+        return Math.abs(boat.x + boat.width / 2 - tick.x - tick.width / 2) < 1
+      }))).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath('placements.png'), fullPage: true })
       await panel.getByText('确认').click()
       await expect(panel.getByText(/保险/)).toBeVisible()
+      showBoard({
+        active_goods: ['jade', 'silk', 'nutmeg'],
+        last_voyage: {
+          jade: { position: 13, docked_at: 'PORT', hijacked: false },
+          silk: { position: 0, docked_at: 'SHIPYARD', hijacked: true },
+          nutmeg: { position: 9, docked_at: 'SHIPYARD', hijacked: false },
+        },
+      }, { ranking: [] })
+      await expect(lanes.first()).toHaveAttribute('data-dock', 'PORT')
+      await expect(lanes.nth(1)).toHaveAttribute('data-dock', 'SHIPYARD')
+      await expect(lanes.last()).toHaveAttribute('data-position', '9')
+      await expect(page.locator('.voyage')).toContainText('丝绸 → 造船厂')
+      expect(await lanes.evaluateAll(items => items.every(lane => {
+        const boat = lane.querySelector('.boat').getBoundingClientRect()
+        const pier = lane.querySelector('.pier').getBoundingClientRect()
+        return boat.x + boat.width / 2 > pier.left && boat.x + boat.width / 2 < pier.right
+      }))).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath('arrivals.png'), fullPage: true, animations: 'disabled' })
     }
     await expectFitsScreen(page)
     expect(errors).toEqual([])

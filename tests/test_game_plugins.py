@@ -135,6 +135,14 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
         self.assertEqual(engine.ships[goods[1]].docked_at.name, 'PORT')
         engine._roll_and_move(3)
         self.assertEqual(engine.ships[goods[0]].docked_at.name, 'SHIPYARD')
+        positions = [engine.ships[good].position for good in goods[:2]]
+        engine._end_round()
+        view = game.get_state()
+        voyage = [view['last_voyage'][good.value] for good in goods[:2]]
+        self.assertEqual([ship['docked_at'] for ship in voyage], ['SHIPYARD', 'PORT'])
+        self.assertEqual([ship['position'] for ship in voyage], positions)
+        self.assertTrue(voyage[0]['hijacked'])
+        self.assertEqual(view['ships'][goods[0].value]['position'], 0)
 
     def test_avalon_roles_use_the_engine_enum_and_spectators_are_public(self):
         game = self.make_game("avalon")

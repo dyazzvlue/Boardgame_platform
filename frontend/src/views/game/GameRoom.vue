@@ -44,8 +44,8 @@ function backToLobby() {
 <template>
   <div class="game-room">
     <div class="connection-bar">
-      <span role="status">{{ store.connectionLabel }}</span>
-      <button class="btn-outline" @click="backToLobby">离开房间，返回大厅</button>
+      <span role="status">{{ roomCode }} · {{ store.connectionLabel }}</span>
+      <button class="btn-outline" aria-label="离开房间，返回大厅" @click="backToLobby">离开房间</button>
     </div>
     <!-- 错误提示 -->
     <p v-if="store.error && !store.recoveryError" class="error" role="alert">{{ store.error }}</p>
@@ -94,8 +94,8 @@ function backToLobby() {
     </div>
 
     <!-- 游戏结束 -->
-    <div v-if="store.gameOver" class="game-over card">
-      <h2>🎉 游戏结束</h2>
+    <div v-if="store.gameOver" class="game-over">
+      <h2>游戏结束</h2>
       <component v-if="GameRenderer" :is="GameRenderer" />
       <pre v-else class="state-dump">{{ JSON.stringify(store.gameOver, null, 2) }}</pre>
       <div class="over-actions">
@@ -105,19 +105,19 @@ function backToLobby() {
     </fieldset>
 
     <!-- 日志面板 -->
-    <div v-if="store.started || store.gameOver" class="log-panel card">
-      <h4>游戏日志</h4>
+    <details v-if="store.started || store.gameOver" class="log-panel">
+      <summary>游戏日志 · {{ store.logs.length }}</summary>
       <div class="log-scroll">
         <div v-for="(log, i) in store.logs" :key="i" :class="['log-entry', log.style]">{{ log.text }}</div>
       </div>
-    </div>
+    </details>
     </template>
   </div>
 </template>
 
 <style scoped>
 .game-room { max-width: 1200px; margin: 0 auto; }
-.connection-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; color: var(--text-muted); }
+.connection-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem; margin-bottom: .5rem; color: var(--text-muted); font-size: .88rem; }
 .room-controls { border: 0; padding: 0; min-width: 0; }
 .room-controls:disabled { opacity: 0.65; }
 .operation-status { margin-bottom: 1rem; color: var(--accent); }
@@ -145,7 +145,7 @@ function backToLobby() {
 .game-over { text-align: center; margin-bottom: 1rem; }
 .game-over h2 { margin-bottom: 1rem; }
 .over-actions { display: flex; gap: 0.5rem; justify-content: center; margin-top: 1rem; }
-.log-panel h4 { margin-bottom: 0.5rem; }
+.log-panel summary { cursor: pointer; color: var(--text-muted); line-height: 44px; }
 .log-scroll { max-height: 200px; overflow-y: auto; font-size: 0.8rem; }
 .log-entry { padding: 0.2rem 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
 .log-entry.warn { color: #f5a623; }

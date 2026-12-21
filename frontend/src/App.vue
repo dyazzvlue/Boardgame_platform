@@ -4,11 +4,12 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 const isAdmin = computed(() => route.path.startsWith('/admin'))
+const inRoom = computed(() => route.name === 'GameRoom')
 </script>
 
 <template>
   <div id="app-root" :class="{ 'admin-layout': isAdmin }">
-    <header v-if="!isAdmin" class="site-header">
+    <header v-if="!isAdmin && !inRoom" class="site-header">
       <nav class="nav-bar" aria-label="站点导航">
         <router-link to="/" class="logo">Dy's Blog</router-link>
         <div class="nav-links">
@@ -21,7 +22,7 @@ const isAdmin = computed(() => route.path.startsWith('/admin'))
     <main class="main-content" :class="{ 'game-content': route.name === 'GameLobby' || route.name === 'GameRoom' }">
       <router-view />
     </main>
-    <footer v-if="!isAdmin" class="site-footer">
+    <footer v-if="!isAdmin && !inRoom" class="site-footer">
       <p>&copy; 2026 Dy's Game Room. All rights reserved.</p>
     </footer>
   </div>
