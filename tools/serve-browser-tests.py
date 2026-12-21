@@ -44,7 +44,9 @@ def main():
                 """INSERT INTO posts(title,slug,content,published)
                    VALUES ('Private draft','browser-private-draft','DRAFT_MUST_NOT_LEAK',0)""",
             )
-        uvicorn.run('framework.server:app', host='127.0.0.1', port=args.port, log_level='warning')
+        from framework import server
+        server._MAX_CREATES_PER_MIN = 20
+        uvicorn.run(server.app, host='127.0.0.1', port=args.port, log_level='warning')
 
 
 if __name__ == '__main__':

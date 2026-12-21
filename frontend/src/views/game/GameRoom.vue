@@ -124,7 +124,9 @@ function backToLobby() {
 .recovery-error, .loading { text-align: center; }
 .recovery-error p { margin: 1rem 0; }
 .error { color: var(--danger); background: rgba(255,50,50,0.1); padding: 0.5rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
-.room-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+.room-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }
+.player-name { min-width: 0; }
+.player-slot > :not(.player-name) { flex: none; }
 .game-badge { background: var(--accent); color: #fff; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.8rem; }
 .room-meta { color: var(--text-muted); margin-bottom: 1rem; }
 .countdown { color: var(--accent); margin-left: 1rem; font-weight: bold; }
@@ -134,7 +136,7 @@ function backToLobby() {
 .ai-tag { background: #555; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.7rem; }
 .host-tag { background: #c6a700; color: #000; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.7rem; }
 .offline-tag { background: var(--danger); padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.7rem; }
-.host-controls { display: flex; gap: 0.5rem; }
+.host-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
 .btn-outline:hover { border-color: var(--accent); }
 .game-area { margin-bottom: 1rem; }

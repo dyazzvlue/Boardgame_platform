@@ -15,20 +15,26 @@ function respond(value) {
   <div class="incangold">
     <!-- 阶段 -->
     <div class="phase-bar">
-      <span class="phase">{{ state.phase || '探险中' }}</span>
+      <span class="phase">{{ store.gameOver ? '已结束' : state.phase === 'decision' ? '选择去留' : '探险中' }}</span>
       <span v-if="state.round_num">第 {{ state.round_num }} 轮</span>
       <span v-if="state.deck_remaining !== undefined">牌库: {{ state.deck_remaining }}</span>
       <span v-if="state.explorer_count !== undefined">探险者: {{ state.explorer_count }}人</span>
     </div>
 
+    <div v-if="store.gameOver?.rankings" class="rankings">
+      <h3>最终排名</h3>
+      <p v-for="(player, index) in store.gameOver.rankings" :key="index">
+        {{ index + 1 }}. {{ player.name }} · {{ player.total_score }} 分（神器 {{ player.artifact_score }}）
+      </p>
+    </div>
+
     <!-- 翻开的牌 -->
     <div v-if="state.revealed_cards?.length" class="path">
-      <h4>🏛 探险路径</h4>
+      <h4>探险路径</h4>
       <div class="path-cards">
         <div v-for="(card, i) in state.revealed_cards" :key="i" class="path-card"
              :class="card.kind">
-          <span class="card-icon">{{ card.kind === 'hazard' ? '💀' : card.kind === 'artifact' ? '🏺' : '💎' }}</span>
-          <span class="card-name">{{ card.label || card.kind }}</span>
+          <span class="card-name">{{ card.label || (card.kind === 'artifact' ? '神器' : '宝藏') }}</span>
           <span v-if="card.value" class="card-value">{{ card.value }}</span>
         </div>
       </div>
@@ -45,9 +51,9 @@ function respond(value) {
       <div v-for="(p, i) in state.players" :key="i" class="player card" :class="{ me: i === store.myIdx, fled: !p.exploring }">
         <strong>{{ p.name }}</strong>
         <div class="player-stats">
-          <span>💰 本轮: {{ p.round_gems || 0 }}</span>
-          <span>🏠 帐篷: {{ p.tent_gems || 0 }}</span>
-          <span v-if="p.artifact_score" class="artifact-score">🏺 {{ p.artifact_score }}</span>
+          <span>本轮: {{ p.round_gems || 0 }}</span>
+          <span>帐篷: {{ p.tent_gems || 0 }}</span>
+          <span v-if="p.artifact_score" class="artifact-score">神器: {{ p.artifact_score }}</span>
           <span class="status-badge" :class="p.exploring ? 'exploring' : 'fled'">
             {{ p.exploring ? '探险中' : '已撤退' }}
           </span>
@@ -58,11 +64,11 @@ function respond(value) {
     <!-- 操作请求 -->
     <div v-if="req" class="request card highlight">
       <div v-if="req.kind === 'explore_or_return'" class="action-panel">
-        <h4>🎯 继续探险还是撤退？</h4>
+        <h4>继续探险还是撤退？</h4>
         <p>本轮已获得: {{ req.data?.my_round_gems || 0 }} 宝石</p>
         <div class="options">
-          <button class="opt-btn explore-btn" @click="respond(true)">🏃 继续探险</button>
-          <button class="opt-btn flee-btn" @click="respond(false)">🏠 返回帐篷</button>
+          <button class="opt-btn explore-btn" @click="respond(true)">继续探险</button>
+          <button class="opt-btn flee-btn" @click="respond(false)">返回帐篷</button>
         </div>
       </div>
       <div v-else class="action-panel">
@@ -79,19 +85,19 @@ function respond(value) {
 
 <style scoped>
 .incangold { display: flex; flex-direction: column; gap: 1rem; }
-.phase-bar { display: flex; gap: 1rem; align-items: center; font-size: 0.9rem; color: var(--text-muted); }
+.phase-bar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; font-size: 0.9rem; color: var(--text-muted); }
 .phase { background: #d4a017; color: #000; padding: 0.2rem 0.6rem; border-radius: 4px; font-weight: bold; text-transform: capitalize; }
 .path-cards { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
 .path-card { display: flex; flex-direction: column; align-items: center; padding: 0.5rem; border-radius: 8px; background: var(--bg-card); border: 2px solid var(--border); min-width: 65px; }
 .path-card.treasure { border-color: #d4a017; }
 .path-card.hazard { border-color: var(--danger); background: rgba(231,76,60,0.1); }
 .path-card.artifact { border-color: #9b59b6; background: rgba(155,89,182,0.1); }
-.card-icon { font-size: 1.4rem; }
-.card-name { font-size: 0.7rem; color: var(--text-muted); }
+.card-name { font-size: 0.85rem; color: var(--text-muted); }
 .card-value { font-weight: bold; color: #d4a017; }
 .path-info { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.3rem; }
 .hazards { font-size: 0.8rem; color: var(--danger); }
-.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.5rem; }
+.players { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.5rem; }
+@media (max-width: 640px) { .players { order: 1; } }
 .player { padding: 0.6rem; }
 .player.me { border-color: var(--accent); }
 .player.fled { opacity: 0.65; }
@@ -106,7 +112,7 @@ function respond(value) {
 .action-panel p { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem; }
 .options { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .opt-btn { padding: 0.5rem 1rem; border: none; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
-.explore-btn { background: var(--success); color: #fff; }
+.explore-btn { background: var(--success); color: #000; }
 .flee-btn { background: #d4a017; color: #000; }
 .opt-btn:hover { opacity: 0.85; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.8; } }

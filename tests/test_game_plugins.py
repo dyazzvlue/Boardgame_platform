@@ -115,6 +115,27 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
         ))
         self.assertEqual([ask[1] for ask in game.bridge.asks], ["buy_stock", "deploy"])
 
+    def test_manila_placement_navigation_and_pirate_destination(self):
+        game = self.make_game('manila')
+        engine = game._game
+        goods = list(engine.ships)[:3]
+        engine.active_goods = goods
+        game.bridge.ask = lambda *args: {good.value: 1 for good in goods}
+        self.assertEqual(sum(game._shim.ask_ship_placement('P0', goods, 3).values()), 9)
+        game.bridge.ask = lambda *args: [{'good': goods[0].value, 'step': -2}]
+        self.assertEqual(game._shim.ask_navigator_moves('P0', goods, 1, engine.ships), [])
+        self.assertEqual(game._shim.ask_navigator_moves('P0', goods, 2, engine.ships), [(goods[0], -2)])
+        engine.random.randint = lambda *args: 1
+        for good in goods:
+            engine.ships[good].position = 12
+        engine.board.pirate_slots[0].worker = engine.players[0]
+        game.bridge.ask = lambda idx, kind, data: goods[0].value if kind == 'pirate_board' else 0
+        engine._roll_and_move(2)
+        self.assertTrue(engine.ships[goods[0]].hijacked)
+        self.assertEqual(engine.ships[goods[1]].docked_at.name, 'PORT')
+        engine._roll_and_move(3)
+        self.assertEqual(engine.ships[goods[0]].docked_at.name, 'SHIPYARD')
+
     def test_avalon_roles_use_the_engine_enum_and_spectators_are_public(self):
         game = self.make_game("avalon")
         for idx, player in enumerate(game._engine.players):
@@ -128,6 +149,57 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
                 self.assertEqual(game.get_state_for_player(idx), public)
                 self.assertNotIn("my_role", game.get_state_for_player(idx))
         self.assertTrue(all(player["role"] is None for player in public["players"]))
+
+    def test_avalon_only_evil_can_fail_and_five_rejections_end_once(self):
+        game = self.make_game('avalon')
+        engine = game._engine
+        good = [player.idx for player in engine.players if player.is_good]
+        self.assertEqual(engine._mission_phase(good), (True, 0))
+        game.run()
+        self.assertEqual(len(game.bridge.results), 1)
+        self.assertEqual(engine.winner, 'evil')
+        self.assertEqual(len(engine.vote_history), 5)
+        self.assertEqual(engine.round_idx, 0)
+
+    def test_incan_round_discards_unseen_artifacts_and_returns_on_empty_deck(self):
+        game = self.make_game('incan_gold')
+        engine = game._game
+        engine.remaining_cards = []
+        engine._play_round(1)
+        self.assertEqual(engine.remaining_cards, [])
+        decisions = iter([True] * len(engine.players))
+        game.bridge.ask = lambda *args: next(decisions)
+        engine._play_round(2)
+        self.assertFalse(engine._active_explorers())
+        self.assertTrue(all(not player.artifacts for player in engine.players))
+
+    def test_guandan_level_sequences_and_wild_jokers(self):
+        engine = self.make_game('guandan').game
+        cards = importlib.import_module('boardgame_guandan.card')
+        rules = importlib.import_module('boardgame_guandan.rules')
+        engine.finish_order = [1, 3, 0, 2]
+        engine._upgrade_phase()
+        engine.prev_finish_order = engine.finish_order
+        self.assertEqual(engine.level_rank, 5)
+        wild = cards.Card(5, cards.Suit.HEARTS, 100)
+        joker = cards.Card(16, None, 101)
+        self.assertIsNone(rules.classify_hand([wild, joker], 5))
+        self.assertTrue(all(play.num_cards == 1 for play in rules.find_valid_plays([wild, joker], None, 5)))
+        hand = [cards.Card(rank, cards.Suit.SPADES, rank) for rank in (14, 2, 3, 4, 5, 6)]
+        low = rules.classify_hand(hand[:5], 5)
+        high = rules.classify_hand(hand[1:], 5)
+        self.assertTrue(rules.can_beat(high, low, 5))
+
+    def test_guandan_tribute_enforces_highest_non_wild_and_return_limit(self):
+        game = self.make_game('guandan')
+        cards = importlib.import_module('boardgame_guandan.card')
+        giver, receiver = game.game.players[:2]
+        giver.hand = [cards.Card(2, cards.Suit.HEARTS, 0), cards.Card(13, cards.Suit.CLUBS, 1)]
+        receiver.hand = [cards.Card(14, cards.Suit.CLUBS, 2), cards.Card(10, cards.Suit.CLUBS, 3)]
+        game.bridge.ask = lambda idx, kind, data: 0 if idx == 0 else 2
+        game.game._do_tribute(0, 1)
+        self.assertEqual({card.uid for card in giver.hand}, {0, 3})
+        self.assertEqual({card.uid for card in receiver.hand}, {1, 2})
 
     def test_every_plugin_has_json_serializable_waiting_and_player_views(self):
         for game_id, cls in self.classes.items():
