@@ -54,7 +54,7 @@ test('narrow lobby and waiting room fit a long player name', async ({ page }) =>
   await page.getByRole('button', { name: '离开房间，返回大厅' }).click()
 })
 
-for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 3, manila: 3, transcard: 3 })) {
+for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 3, manila: 3, transcard: 3, camel_rally: 2, word_mahjong: 4 })) {
   test(`${game} opens and accepts actions on phone and desktop`, async ({ page }, testInfo) => {
     const errors = []
     const showBoard = await boardFixture(page)
@@ -85,7 +85,67 @@ for (const [game, seats] of Object.entries({ avalon: 5, guandan: 4, incan_gold: 
       await page.screenshot({ path: testInfo.outputPath(`${game}-${width}.png`), fullPage: true })
     }
     await page.setViewportSize({ width: 360, height: 740 })
-    if (game === 'avalon') {
+    if (game === 'camel_rally') {
+      await expect(page.locator('.runner')).toHaveCount(4)
+      for (let stage = 1; stage <= 4; stage++) {
+        const wind = panel.getByRole('checkbox')
+        if (stage === 1) await wind.check()
+        else await expect(wind).toBeDisabled()
+        await panel.getByRole('button', { name: '赤霞' }).tap()
+        await panel.getByText('确认预测').tap()
+        await expect(page.locator('.scores > .mine span')).toHaveCount(stage)
+      }
+      await expect(page.locator('.winner')).toBeVisible()
+      await expect(page.locator('.game-over .runner')).toHaveCount(4)
+    } else if (game === 'word_mahjong') {
+      const skip = panel.getByRole('button', { name: /^(放弃碰词|不同意)$/ })
+      for (let attempt = 0; attempt < 24 && await skip.isVisible(); attempt++) {
+        const old = await skip.elementHandle()
+        await skip.tap()
+        await page.waitForFunction(button => !button.isConnected, old)
+        await expect(panel).toBeVisible()
+      }
+      await expect(panel.getByText('弃牌')).toBeDisabled()
+      showBoard({ turn: 1, discard: null })
+      await expect(page.locator('.center .stamp')).toBeVisible()
+      showBoard({ turn: 1, discard: { seat: 3, char: '细' } })
+      await expect(page.locator('.center .thrown')).toHaveText('细')
+      showBoard({})
+      await expect(page.locator('.center .stamp')).toBeVisible()
+      await page.getByRole('button', { name: '理牌' }).tap()
+      const tiles = page.locator('.rack button')
+      const letters = () => tiles.evaluateAll(items => items.map(item => item.getAttribute('aria-label')))
+      const initial = await letters()
+      await tiles.first().tap()
+      await tiles.nth(1).tap()
+      await expect(page.locator('.rack [aria-pressed=true]')).toHaveCount(2)
+      await page.locator('.rack').scrollIntoViewIfNeeded()
+      const touch = await page.context().newCDPSession(page)
+      for (const [type, slot] of [['touchStart', 0], ['touchMove', 8], ['touchEnd', null]]) {
+        const box = slot === null ? null : await tiles.nth(slot).boundingBox()
+        const touchPoints = box ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : []
+        await touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+      }
+      const arranged = [...initial.slice(1, 9), initial[0], ...initial.slice(9)]
+      await expect.poll(letters).toEqual(arranged)
+      await expect(tiles.nth(8)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.rack [aria-pressed=true]')).toHaveCount(2)
+      await page.setViewportSize({ width: 1366, height: 768 })
+      await page.getByRole('button', { name: '理牌' }).click()
+      await expect(page.locator('.rack-title > button')).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('button', { name: '手动顺序' }).click()
+      expect(await letters()).toEqual(arranged)
+      await tiles.first().dragTo(tiles.nth(3))
+      await expect(tiles.nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect(panel.locator('.compose strong')).toHaveText(initial.slice(0, 2).join(''))
+      await tiles.nth(3).press('Alt+ArrowLeft')
+      await expect(tiles.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await page.setViewportSize({ width: 360, height: 740 })
+      await panel.getByText('清空').tap()
+      await tiles.first().tap()
+      await panel.getByText('弃牌').tap()
+      await expect(page.locator('.log-panel')).toContainText(`WWWWWWWWWWWWWWWW 打出「${arranged[1]}」`)
+    } else if (game === 'avalon') {
       await panel.getByText('我知道了').click()
       await expect(panel.getByText(/选择出征队伍|投票/)).toBeVisible()
       showBoard({ mission_results: [true] })

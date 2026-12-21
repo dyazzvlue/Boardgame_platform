@@ -45,6 +45,22 @@ _GAME_REGISTRY: dict[str, dict] = {
         'cover': '',
         'rules_file': 'GuanDan/rules.md',
     },
+    'camel_rally': {
+        'module': 'framework.games.camel_rally.plugin',
+        'name': '驼铃拉力赛',
+        'min_players': 2,
+        'max_players': 6,
+        'cover': '',
+        'rules_file': 'CamelRally/rules.md',
+    },
+    'word_mahjong': {
+        'module': 'framework.games.word_mahjong.plugin',
+        'name': '文字麻将',
+        'min_players': 4,
+        'max_players': 4,
+        'cover': '',
+        'rules_file': 'WordMahjong/rules.md',
+    },
 }
 _cache: dict[str, type] = {}
 

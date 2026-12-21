@@ -15,6 +15,8 @@ const renderers = {
   incan_gold: defineAsyncComponent(() => import('../../components/games/IncanGoldGame.vue')),
   guandan: defineAsyncComponent(() => import('../../components/games/GuanDanGame.vue')),
   transcard: defineAsyncComponent(() => import('../../components/games/TransCardGame.vue')),
+  camel_rally: defineAsyncComponent(() => import('../../components/games/CamelRallyGame.vue')),
+  word_mahjong: defineAsyncComponent(() => import('../../components/games/WordMahjongGame.vue')),
 }
 
 const GameRenderer = computed(() => {

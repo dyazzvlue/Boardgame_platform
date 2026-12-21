@@ -153,6 +153,69 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
         self.assertEqual(game.get_state()['last_roll']['dice'][goods[0].value], 6)
         self.assertEqual(engine.ships[goods[0]].position, 13)
 
+    def test_rally_stack_prediction_and_wind(self):
+        game = self.make_game('camel_rally')
+        race = game._game
+        race.track = {1: ['赤霞', '碧泉', '金穗'], 3: ['蓝靛']}
+        self.assertEqual(race.move('碧泉', 2), ['碧泉', '金穗'])
+        self.assertEqual(race.order(), ['金穗', '碧泉', '蓝靛', '赤霞'])
+        race.predict(0, {'camel': '碧泉', 'wind': True})
+        self.assertIsNone(game.get_state()['my_pick'])
+        self.assertIsNone(game.get_state_for_player(1)['my_pick'])
+        self.assertTrue(game.get_state_for_player(0)['my_pick']['wind'])
+        race.predict(1, {'camel': '碧泉', 'wind': True})
+        race.race()
+        self.assertEqual(sum(move['wind'] for move in race.history[0]['moves']), 1)
+        race.predict(0, {'camel': '赤霞', 'wind': True})
+        self.assertFalse(race.picks[0]['wind'])
+
+    def test_word_tiles_private_views_and_complete_cover(self):
+        game = self.make_game('word_mahjong')
+        table = game._game
+        table.deal()
+        self.assertEqual(len(table.deck), 84)
+        for seat in (None, -1, 0, 1, 4):
+            for player in game.get_state_for_player(seat)['players']:
+                self.assertEqual('hand' in player, seat == player['idx'])
+                self.assertEqual(player['count'], 13)
+        table.hands[0] = list('春风春风山水')
+        self.assertIsNone(table.selection(0, [0, 0], False))
+        self.assertIsNone(table.selection(0, [-1, 1], False))
+        self.assertTrue(table.finish(0))
+        table.hands[1] = list('山')
+        table.hands[2] = list('水日月')
+        table.drop(1, 0)
+        self.assertFalse(game._try_group(2, [1, 2], True))
+        self.assertTrue(game._try_group(2, [-1, 0], True))
+        self.assertFalse(table.split(2, 0))
+        self.assertFalse(table.discards[1])
+        self.assertFalse(game._try_group(2, [1, 0]))
+        self.assertTrue(game._try_group(2, [0, 1]))
+        self.assertTrue(table.split(2, 1))
+
+    def test_word_consensus_is_unanimous_and_room_local(self):
+        game = self.make_game('word_mahjong')
+        game._game.finished = [2]
+        voters = []
+        game.bridge.ask = lambda seat, kind, data: voters.append(seat) is None
+        self.assertTrue(game._approve(0, '星风'))
+        self.assertEqual(voters, [1, 3])
+        game.bridge.ask = lambda *args: False
+        self.assertTrue(game._approve(0, '星风'))
+        self.assertFalse(game._approve(0, '风星'))
+        self.assertNotIn('星风', self.make_game('word_mahjong')._game.accepted)
+
+    def test_word_ai_proposal_needs_human_approval(self):
+        game = self.make_game('word_mahjong')
+        game.humans = [False, True, False, False]
+        game._game.hands[0] = list('春风雨')
+        game._turn(0, False)
+        self.assertEqual(len(game.bridge.asks), 1)
+        self.assertEqual(game.bridge.asks[0][:2], (1, 'word_vote'))
+        self.assertEqual(len(game._game.rejected), 1)
+        self.assertFalse(game._game.groups[0] and len(game._game.groups[0][0]['word']) == 3)
+        self.assertIsNone(game._game.proposal(0))
+
     def test_avalon_roles_use_the_engine_enum_and_spectators_are_public(self):
         game = self.make_game("avalon")
         for idx, player in enumerate(game._engine.players):
@@ -328,7 +391,7 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
 
     def test_full_ai_games_finish_without_changing_global_random(self):
         state = random.getstate()
-        for game_id in ("manila", "incan_gold", "transcard"):
+        for game_id in ("manila", "incan_gold", "transcard", "word_mahjong", "camel_rally"):
             with self.subTest(game=game_id):
                 game = self.classes[game_id]()
                 game.bridge = RecordingBridge()
@@ -341,6 +404,9 @@ assert all(sys.modules[name] is sentinel for name, sentinel in sentinels.items()
                 game._game.random.seed(1234)
                 game.run()
                 self.assertEqual(len(game.bridge.results), 1)
+                if game_id in ('word_mahjong', 'camel_rally'):
+                    self.assertEqual(len(game.bridge.results[0]['rankings']), game.MIN_PLAYERS)
+                    json.dumps(game.get_state())
                 self.assertEqual(random.getstate(), state)
 
     def test_game_stopped_propagates_through_real_adapter_callbacks(self):
